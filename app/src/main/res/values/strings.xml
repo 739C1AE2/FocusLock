@@ -269,4 +269,5 @@
     <string name="course_table_import_warning">导入会替换现有课程、学期设置和作息。</string>
     <string name="lock_overlay_course_position_content_desc">上课地点</string>
     <string name="lock_overlay_teacher_content_desc">教师</string>
+    <string name="lock_overlay_show_covered_content_desc">显示被覆盖的界面</string>
 </resources>

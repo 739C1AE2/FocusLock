@@ -1,8 +1,12 @@
 package com.github739c1ae2.focuslock.ui.screen.overlay
 
 import android.view.WindowManager
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,12 +26,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -44,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
@@ -108,13 +115,22 @@ fun LockedScreen(state: OverlayState.Locked, viewModel: OverlayViewModel) {
     var showUnlockDialog by remember { mutableStateOf(false) }
     val startTime = state.session.startTimeMillis.timestampMillisToClockString(FormatStyle.MEDIUM)
     val endTime = state.session.endTimeMillis.timestampMillisToClockString(FormatStyle.MEDIUM)
+    val showCoveredSource = remember {
+        MutableInteractionSource()
+    }
+    val showCovered by showCoveredSource.collectIsPressedAsState()
+    val alpha by animateFloatAsState(
+        targetValue = if (showCovered) 0.5f else 1.0f,
+        animationSpec = tween(durationMillis = 300)
+    )
 
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
+            .alpha(alpha)
             .background(
                 color = MaterialTheme.colorScheme.background
-            )
+            ),
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -204,21 +220,39 @@ fun LockedScreen(state: OverlayState.Locked, viewModel: OverlayViewModel) {
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Button(
-                    onClick = { showPauseDialog = true },
-                    enabled = remainingPauseSeconds >= 5,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(stringResource(R.string.pause))
+
+                    Button(
+                        onClick = { showPauseDialog = true },
+                        enabled = remainingPauseSeconds >= 5,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Text(stringResource(R.string.pause))
+                    }
+
+                    OutlinedButton(
+                        onClick = { showUnlockDialog = true },
+                        enabled = remainingForceUnlocks > 0,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text(stringResource(R.string.force_unlock))
+                    }
                 }
 
-                OutlinedButton(
-                    onClick = { showUnlockDialog = true },
-                    enabled = remainingForceUnlocks > 0,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                IconButton(
+                    onClick = {},
+                    interactionSource = showCoveredSource,
+                    modifier = Modifier.align(Alignment.CenterEnd)
                 ) {
-                    Text(stringResource(R.string.force_unlock))
+                    Icon(
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = stringResource(R.string.lock_overlay_show_covered_content_desc)
+                    )
                 }
             }
         }
