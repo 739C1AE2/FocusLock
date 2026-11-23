@@ -9,6 +9,7 @@ import android.view.Display
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.doOnAttach
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -76,13 +77,11 @@ class OverlayManager(private val context: Context, private val lockEngine: LockE
                 when (defaultDisplay?.state) {
                     Display.STATE_OFF -> {
                         Log.d(TAG, "屏幕已关闭")
-                        lifecycleOwner?.onScreenOff()
                         hideWindow()
                     }
 
                     Display.STATE_ON -> {
                         Log.d(TAG, "屏幕已打开")
-                        lifecycleOwner?.onScreenOn()
                         updateWindowFlags(lockEngine.engineState.value)
                     }
 
@@ -114,7 +113,9 @@ class OverlayManager(private val context: Context, private val lockEngine: LockE
                     currentOverlayWindowType = newType
                     layoutParams.type = newType
                     if (overlayState == OverlayWindowState.SHOWN) {
-                        windowManager.updateViewLayout(composeView, layoutParams)
+                        // 已添加的窗口不能直接更改 type，需要移除后重新添加。
+                        hideWindow()
+                        showWindow()
                     }
                 }
             }
@@ -171,14 +172,16 @@ class OverlayManager(private val context: Context, private val lockEngine: LockE
     }
 
     private fun createWindow() {
-        if (overlayState != OverlayWindowState.NOT_CREATED) {
+        if (composeView != null) {
             return
         }
         Log.d(TAG, "创建覆盖窗口")
-        composeView = ComposeView(context)
-        lifecycleOwner = WindowLifecycleOwner().apply {
-            attachToView(composeView!!)
-            onAttach()
+        val owner = lifecycleOwner ?: WindowLifecycleOwner().also { lifecycleOwner = it }
+        composeView = ComposeView(context).apply {
+            owner.attachToView(this)
+            doOnAttach { view ->
+                if (composeView === view) owner.onAttach()
+            }
         }
         composeView!!.setContent {
             FocusLockTheme {
@@ -192,14 +195,8 @@ class OverlayManager(private val context: Context, private val lockEngine: LockE
 
     private fun showWindow() {
         when (overlayState) {
-            OverlayWindowState.NOT_CREATED -> {
+            OverlayWindowState.NOT_CREATED, OverlayWindowState.HIDDEN -> {
                 createWindow()
-                requireNotNull(lifecycleOwner).onAttach()
-                windowManager.addView(composeView, layoutParams)
-            }
-
-            OverlayWindowState.HIDDEN -> {
-                requireNotNull(lifecycleOwner).onAttach()
                 windowManager.addView(composeView, layoutParams)
             }
 
@@ -216,12 +213,9 @@ class OverlayManager(private val context: Context, private val lockEngine: LockE
             return
         }
         Log.d(TAG, "移除覆盖窗口")
-        requireNotNull(lifecycleOwner).onDestroy()
-        if (overlayState != OverlayWindowState.HIDDEN) {
-            windowManager.removeView(composeView)
-        }
+        hideWindow()
+        lifecycleOwner?.onDestroy()
         lifecycleOwner = null
-        composeView = null
         overlayState = OverlayWindowState.NOT_CREATED
     }
 
@@ -231,7 +225,10 @@ class OverlayManager(private val context: Context, private val lockEngine: LockE
         }
         Log.d(TAG, "隐藏覆盖窗口")
         requireNotNull(lifecycleOwner).onDetach()
+        // 结束临时界面状态；下次创建全新的 View，避免复用过期的 Compose 配置。
+        composeView?.disposeComposition()
         windowManager.removeView(composeView)
+        composeView = null
         overlayState = OverlayWindowState.HIDDEN
     }
 
