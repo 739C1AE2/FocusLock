@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -45,14 +48,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -65,6 +69,8 @@ import com.github739c1ae2.focuslock.util.applyImeInsetsAndConsumeScaffoldPadding
 import com.github739c1ae2.focuslock.util.calculateImeAwareScaffoldInsets
 import com.github739c1ae2.focuslock.util.listContentPadding
 import com.github739c1ae2.focuslock.util.minutesToClockString
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import java.time.LocalDate
 
 private enum class DateTarget { START, END }
@@ -361,6 +367,7 @@ private fun DateField(
     }
 }
 
+// TODO: 迁移到 TextFieldState
 @Composable
 fun PlainTextField(
     value: String,
@@ -372,37 +379,61 @@ fun PlainTextField(
     val interactionSource = remember {
         MutableInteractionSource()
     }
+    val textState = rememberTextFieldState(
+        initialText = value
+    )
+    val currentValue = rememberUpdatedState(value)
+    val currentOnValueChange = rememberUpdatedState(onValueChange)
+    LaunchedEffect(value) {
+        if (value != textState.text.toString()) {
+            textState.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    LaunchedEffect(textState) {
+        snapshotFlow {
+            textState.text.toString()
+        }
+            .drop(1)
+            .distinctUntilChanged()
+            .collect { newText ->
+                if (newText != currentValue.value) {
+                    currentOnValueChange.value(newText)
+                }
+            }
+    }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val textColor = LocalTextStyle.current.color.takeOrElse {
-            colors.textColor(
+        colors.textColor(
+            enabled = true,
+            isError = false,
+            focused = isFocused,
+        )
+    }
+    val lineLimits = TextFieldLineLimits.SingleLine
+    CompositionLocalProvider(
+        LocalTextSelectionColors provides colors.textSelectionColors
+    ) {
+        BasicTextField(
+            state = textState,
+            modifier = modifier,
+            lineLimits = lineLimits,
+            textStyle = LocalTextStyle.current.merge(
+                TextStyle(color = textColor)
+            ),
+            cursorBrush = SolidColor(colors.cursorColor),
+            interactionSource = interactionSource,
+            decorator = TextFieldDefaults.decorator(
+                state = textState,
                 enabled = true,
                 isError = false,
-                focused = interactionSource.collectIsFocusedAsState().value,
+                lineLimits = lineLimits,
+                outputTransformation = null,
+                interactionSource = interactionSource,
+                placeholder = placeholder,
+                container = {},
+                contentPadding = PaddingValues(0.dp),
+                colors = colors,
             )
-        }
-
-    CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = modifier,
-            singleLine = true,
-            textStyle = LocalTextStyle.current.merge(TextStyle(color = textColor)),
-            cursorBrush = SolidColor(colors.cursorColor(false)),
-            interactionSource = interactionSource,
-            decorationBox = { innerTextField ->
-                TextFieldDefaults.DecorationBox(
-                    value = value,
-                    innerTextField = innerTextField,
-                    enabled = true,
-                    singleLine = true,
-                    visualTransformation = VisualTransformation.None,
-                    interactionSource = interactionSource,
-                    placeholder = placeholder,
-                    container = {},
-                    contentPadding = PaddingValues(0.dp),
-                    colors = colors
-                )
-            }
         )
     }
 }
