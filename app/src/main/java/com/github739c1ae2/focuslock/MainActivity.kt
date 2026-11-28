@@ -176,12 +176,18 @@ fun MainApp(homeRequest: Long = 0L) {
     NavigationSuiteScaffold(
         navigationItems = {
             navBarItems.forEach { item ->
+                val selected = navigationState.topLevelRoute == item.navKey
                 NavigationSuiteItem(
-                    selected = navigationState.topLevelRoute == item.navKey,
+                    selected = selected,
                     onClick = {
                         navigator.navigate(item.navKey)
                     },
-                    icon = { Icon(item.icon, contentDescription = null) },
+                    icon = {
+                        Icon(
+                            imageVector = if (selected) item.selectedIcon else item.icon,
+                            contentDescription = null
+                        )
+                    },
                     label = { Text(stringResource(item.label)) }
                 )
             }
