@@ -26,7 +26,7 @@ android {
     namespace = "com.github739c1ae2.focuslock"
     compileSdk {
         version = release(37) {
-            minorApiLevel = 0
+            minorApiLevel = 2
         }
     }
 
