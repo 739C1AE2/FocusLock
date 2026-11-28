@@ -1,14 +1,18 @@
 package com.github739c1ae2.focuslock.ui.screen.settings
 
 import android.content.Context
+import android.content.Intent
 import android.provider.Settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github739c1ae2.focuslock.datastore.AppSettingsManager
 import com.github739c1ae2.focuslock.guard.AccessibilityGuard
+import com.github739c1ae2.focuslock.notification.PauseNotificationAvailability
+import com.github739c1ae2.focuslock.notification.PauseNotifications
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -30,7 +34,8 @@ sealed interface SettingsUiEvent {
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsManager: AppSettingsManager,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val pauseNotifications: PauseNotifications,
 ) : ViewModel() {
 
     val uiState: StateFlow<SettingsUiState> =
@@ -54,6 +59,25 @@ class SettingsViewModel @Inject constructor(
 
     val eventFlow: SharedFlow<SettingsUiEvent>
         field = kotlinx.coroutines.flow.MutableSharedFlow<SettingsUiEvent>()
+
+    val notificationAvailability: StateFlow<PauseNotificationAvailability>
+        field = MutableStateFlow(pauseNotifications.availability())
+
+    val notificationPermissionRequested = settingsManager.notificationPermissionRequested
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun markNotificationPermissionRequested() {
+        viewModelScope.launch { settingsManager.markNotificationPermissionRequested() }
+    }
+
+    fun refreshNotifications() {
+        notificationAvailability.value = pauseNotifications.availability()
+        pauseNotifications.refresh()
+    }
+
+    fun notificationSettingsIntent(): Intent = pauseNotifications.settingsIntent()
+
+    fun promotedNotificationSettingsIntent(): Intent = pauseNotifications.promotedSettingsIntent()
 
     fun toggleHideFromRecents(enabled: Boolean) {
         viewModelScope.launch {

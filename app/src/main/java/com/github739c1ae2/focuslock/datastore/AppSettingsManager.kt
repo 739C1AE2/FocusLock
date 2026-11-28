@@ -17,6 +17,7 @@ class AppSettingsManager @Inject constructor(
         val HIDE_FROM_RECENTS_KEY = booleanPreferencesKey("hide_from_recents")
         val USE_APPLICATION_OVERLAY_KEY = booleanPreferencesKey("use_application_overlay")
         val AUTO_ENABLE_ACCESSIBILITY_KEY = booleanPreferencesKey("auto_enable_accessibility")
+        val NOTIFICATION_PERMISSION_REQUESTED_KEY = booleanPreferencesKey("notification_permission_requested")
     }
 
     val hideFromRecentsEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
@@ -47,5 +48,13 @@ class AppSettingsManager @Inject constructor(
         dataStore.edit { prefs ->
             prefs[AUTO_ENABLE_ACCESSIBILITY_KEY] = enabled
         }
+    }
+
+    val notificationPermissionRequested: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[NOTIFICATION_PERMISSION_REQUESTED_KEY] ?: false
+    }
+
+    suspend fun markNotificationPermissionRequested() {
+        dataStore.edit { it[NOTIFICATION_PERMISSION_REQUESTED_KEY] = true }
     }
 }

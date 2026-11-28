@@ -1,6 +1,8 @@
 package com.github739c1ae2.focuslock
 
 import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
@@ -26,7 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.DialogProperties
@@ -70,12 +74,23 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        private const val ACTION_SHOW_HOME = "com.github739c1ae2.focuslock.SHOW_HOME"
+
+        fun homeIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
+            .setAction(ACTION_SHOW_HOME)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+
+    private var homeRequest by mutableLongStateOf(0L)
+
     @Inject
     lateinit var settingsManager: AppSettingsManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        consumeHomeIntent(intent)
         enableEdgeToEdge()
 
         lifecycleScope.launch {
@@ -90,20 +105,37 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             FocusLockTheme {
-                MainApp()
+                MainApp(homeRequest = homeRequest)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeHomeIntent(intent)
+    }
+
+    private fun consumeHomeIntent(intent: Intent) {
+        if (intent.action == ACTION_SHOW_HOME) {
+            homeRequest++
+            // 消费一次，旋转恢复后不再重复跳转。
+            intent.action = null
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun MainApp() {
+fun MainApp(homeRequest: Long = 0L) {
     val navigationState = rememberNavigationState(
         startRoute = AppRoute.Home
     )
     val activity = LocalActivity.current!!
     val navigator = remember(navigationState) { Navigator(navigationState, activity) }
+    LaunchedEffect(homeRequest) {
+        if (homeRequest > 0L) navigator.navigate(AppRoute.Home)
+    }
     val listDetailStrategy: ListDetailSceneStrategy<NavKey> = rememberListDetailSceneStrategy(
         paneExpansionDragHandle = { state ->
             val interactionSource = remember { MutableInteractionSource() }

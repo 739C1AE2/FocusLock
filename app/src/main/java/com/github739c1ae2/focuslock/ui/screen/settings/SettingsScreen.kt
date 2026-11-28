@@ -1,14 +1,20 @@
 package com.github739c1ae2.focuslock.ui.screen.settings
 
+import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,12 +26,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.outlined.AccessibilityNew
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Window
 import androidx.compose.material3.AlertDialog
@@ -58,11 +68,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import com.github739c1ae2.focuslock.R
+import com.github739c1ae2.focuslock.notification.PauseNotificationAvailability
 import com.github739c1ae2.focuslock.ui.navigation.AppRoute
 import com.github739c1ae2.focuslock.util.listContentPadding
 import kotlinx.coroutines.launch
@@ -74,6 +88,12 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
+    val notificationAvailability by viewModel.notificationAvailability.collectAsStateWithLifecycle()
+    val notificationPermissionRequested by viewModel.notificationPermissionRequested.collectAsStateWithLifecycle()
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { viewModel.refreshNotifications() }
     val requestOverlayLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
@@ -82,6 +102,8 @@ fun SettingsScreen(
         }
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshNotifications() }
 
     var showWriteSecureSettingsDialog by remember { mutableStateOf(false) }
 
@@ -123,7 +145,31 @@ fun SettingsScreen(
             contentPadding = padding,
             selectedRoute = selectedRoute,
             state = state,
+            notificationAvailability = notificationAvailability,
             onNavigateTo = onNavigateTo,
+            onOpenNotificationSettings = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) !=
+                    PackageManager.PERMISSION_GRANTED &&
+                    (!notificationPermissionRequested ||
+                            activity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == true)
+                ) {
+                    viewModel.markNotificationPermissionRequested()
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    context.startActivity(viewModel.notificationSettingsIntent())
+                }
+            },
+            onOpenLiveUpdateSettings = {
+                try {
+                    context.startActivity(viewModel.promotedNotificationSettingsIntent())
+                } catch (_: ActivityNotFoundException) {
+                    context.startActivity(viewModel.notificationSettingsIntent())
+                }
+            },
             onToggleUseApplicationOverlay = viewModel::toggleUseApplicationOverlay,
             onToggleHideFromRecents = viewModel::toggleHideFromRecents,
             onToggleAutoEnableAccessibility = viewModel::toggleAutoEnableAccessibility
@@ -133,7 +179,8 @@ fun SettingsScreen(
     if (showWriteSecureSettingsDialog) {
         val clipboard = LocalClipboard.current
         val scope = rememberCoroutineScope()
-        val cmd = "adb shell pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"
+        val cmd =
+            "adb shell pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"
         AlertDialog(
             onDismissRequest = { showWriteSecureSettingsDialog = false },
             title = { Text(stringResource(R.string.write_secure_settings_permission_required)) },
@@ -196,7 +243,10 @@ private fun SettingsList(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     selectedRoute: AppRoute.SettingsDetail?,
     state: SettingsUiState,
+    notificationAvailability: PauseNotificationAvailability,
     onNavigateTo: (AppRoute) -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenLiveUpdateSettings: () -> Unit,
     onToggleUseApplicationOverlay: (Boolean) -> Unit,
     onToggleHideFromRecents: (Boolean) -> Unit,
     onToggleAutoEnableAccessibility: (Boolean) -> Unit
@@ -219,6 +269,38 @@ private fun SettingsList(
             }
         }
         item {
+            SettingsSection(title = stringResource(R.string.settings_section_notifications)) {
+                SettingClickableItem(
+                    icon = Icons.Outlined.Notifications,
+                    title = stringResource(R.string.settings_pause_notifications_title),
+                    summary = stringResource(
+                        if (notificationAvailability.notificationsEnabled) {
+                            R.string.settings_pause_notifications_enabled
+                        } else {
+                            R.string.settings_pause_notifications_disabled
+                        }
+                    ),
+                    openInNew = true,
+                    onClick = onOpenNotificationSettings
+                )
+                if (Build.VERSION.SDK_INT >= 36 && notificationAvailability.notificationsEnabled) {
+                    SettingClickableItem(
+                        icon = Icons.Outlined.Timer,
+                        title = stringResource(R.string.settings_pause_live_updates_title),
+                        summary = stringResource(
+                            if (notificationAvailability.promotedEnabled) {
+                                R.string.settings_pause_live_updates_enabled
+                            } else {
+                                R.string.settings_pause_live_updates_disabled
+                            }
+                        ),
+                        openInNew = true,
+                        onClick = onOpenLiveUpdateSettings
+                    )
+                }
+            }
+        }
+        item {
             SettingsSection(title = stringResource(R.string.settings_section_app_lifecycle)) {
                 SettingSwitchItem(
                     icon = Icons.Outlined.VisibilityOff,
@@ -232,6 +314,7 @@ private fun SettingsList(
                     title = stringResource(R.string.settings_auto_enable_accessibility_title),
                     summary = stringResource(R.string.settings_auto_enable_accessibility_summary),
                     checked = state.autoEnableAccessibility,
+                    isExperimental = true,
                     onCheckedChange = onToggleAutoEnableAccessibility
                 )
             }
@@ -256,6 +339,7 @@ private fun SettingsItem(
     title: String,
     summary: String? = null,
     selected: Boolean = false,
+    isExperimental: Boolean = false,
     onClick: () -> Unit,
     trailingContent: @Composable (() -> Unit)? = null,
 ) {
@@ -293,13 +377,22 @@ private fun SettingsItem(
             Column(
                 modifier = Modifier.weight(1f)
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = defaultContentColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = defaultContentColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (isExperimental) {
+                        ExperimentalBadge()
+                    }
+                }
                 if (summary != null) {
                     Text(
                         text = summary,
@@ -355,6 +448,8 @@ private fun SettingClickableItem(
     title: String,
     summary: String? = null,
     selected: Boolean = false,
+    openInNew: Boolean = false,
+    isExperimental: Boolean = false,
     onClick: () -> Unit,
 ) {
     SettingsItem(
@@ -362,10 +457,15 @@ private fun SettingClickableItem(
         title = title,
         summary = summary,
         selected = selected,
+        isExperimental = isExperimental,
         onClick = onClick
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            imageVector = if (openInNew) {
+                Icons.AutoMirrored.Filled.OpenInNew
+            } else {
+                Icons.AutoMirrored.Filled.KeyboardArrowRight
+            },
             contentDescription = null
         )
     }
@@ -377,17 +477,37 @@ private fun SettingSwitchItem(
     title: String,
     summary: String? = null,
     checked: Boolean,
+    isExperimental: Boolean = false,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     SettingsItem(
         icon = icon,
         title = title,
         summary = summary,
+        isExperimental = isExperimental,
         onClick = { onCheckedChange(!checked) }
     ) {
         Switch(
             checked = checked,
             onCheckedChange = null
+        )
+    }
+}
+
+@Composable
+fun ExperimentalBadge() {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        shape = RoundedCornerShape(6.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.experimental_badge),
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(
+                horizontal = 6.dp,
+                vertical = 2.dp
+            )
         )
     }
 }

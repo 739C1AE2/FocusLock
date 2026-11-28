@@ -3,29 +3,17 @@ package com.github739c1ae2.focuslock.engine
 import com.github739c1ae2.focuslock.database.ActiveLockSession
 import kotlin.time.Duration
 
-//
-//sealed class EngineState {
-//    object Idle : EngineState()
-//
-//    data class Warning(
-//        val remaining: Duration,
-//    ) : EngineState()
-//    data class Locked(
-//        val session: ActiveLockSession
-//    ) : EngineState()
-//
-//    object Paused : EngineState()
-//    object Allowed : EngineState()
-//
-//}
-
 sealed interface SessionState {
     data class Warning(
         val remaining: Duration,
     ) : SessionState
 
     object Locked : SessionState
-    object Paused : SessionState
+
+    data class Paused(
+        val remaining: Duration,
+        val deadlineElapsedRealtimeMillis: Long,
+    ) : SessionState
     object Allowed : SessionState
 }
 

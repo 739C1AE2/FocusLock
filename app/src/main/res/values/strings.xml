@@ -109,6 +109,13 @@
     <string name="lock_screen_title">专注时间</string>
     <string name="allowed_apps">允许使用的应用</string>
     <string name="pause">暂停</string>
+    <string name="pause_in_progress">暂停中</string>
+    <string name="pause_countdown_fmt">%1$02d:%2$02d</string>
+    <string name="pause_notification_channel_name">暂停倒计时</string>
+    <string name="pause_notification_channel_description">暂停期间显示剩余时间</string>
+    <string name="pause_notification_title">锁定已暂停</string>
+    <string name="pause_notification_text">倒计时结束后自动恢复</string>
+    <string name="quick_lock_start_label">START</string>
     <string name="force_unlock">紧急解除</string>
     <string name="dialog_title_pause">暂时解除锁定</string>
     <string name="confirm_force_unlock_fmt">确定要紧急解除锁定吗？本月你还有 %1$d 次解除机会</string>
@@ -127,7 +134,14 @@
     <string name="settings_use_application_overlay_title">使用普通悬浮窗</string>
     <string name="settings_use_application_overlay_summary">创建普通悬浮窗而非无障碍悬浮窗，此功能需要悬浮窗权限</string>
     <string name="settings_section_general">常规</string>
-    <string name="settings_auto_enable_accessibility_title">自动启动无障碍（实验性功能）</string>
+    <string name="settings_section_notifications">通知</string>
+    <string name="settings_pause_notifications_title">暂停倒计时通知</string>
+    <string name="settings_pause_notifications_enabled">已开启，暂停期间显示剩余时间</string>
+    <string name="settings_pause_notifications_disabled">未开启，点击授权或前往系统设置</string>
+    <string name="settings_pause_live_updates_title">实时状态</string>
+    <string name="settings_pause_live_updates_enabled">已允许，系统支持时在状态栏显示暂停倒计时</string>
+    <string name="settings_pause_live_updates_disabled">未允许，普通倒计时通知仍可使用</string>
+    <string name="settings_auto_enable_accessibility_title">自动启动无障碍</string>
     <string name="settings_auto_enable_accessibility_summary">需 adb 授予 WRITE_SECURE_SETTINGS 权限</string>
     <string name="copy_to_clipboard">复制</string>
     <string name="write_secure_settings_permission_required">权限不足</string>
@@ -270,4 +284,5 @@
     <string name="lock_overlay_course_position_content_desc">上课地点</string>
     <string name="lock_overlay_teacher_content_desc">教师</string>
     <string name="lock_overlay_show_covered_content_desc">显示被覆盖的界面</string>
+    <string name="experimental_badge">实验性</string>
 </resources>

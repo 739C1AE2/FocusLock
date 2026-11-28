@@ -9,6 +9,8 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import com.github739c1ae2.focuslock.R
 import com.github739c1ae2.focuslock.engine.LockEngine
+import com.github739c1ae2.focuslock.notification.PauseNotificationController
+import com.github739c1ae2.focuslock.notification.PauseNotifications
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -25,6 +27,11 @@ class AppMonitorService : AccessibilityService() {
     @Inject
     lateinit var engineFactory: LockEngine.Factory
 
+    @Inject
+    lateinit var pauseNotifications: PauseNotifications
+
+    private lateinit var pauseNotificationController: PauseNotificationController
+
     private val errorTimestamps = ArrayDeque<Long>()
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -33,6 +40,7 @@ class AppMonitorService : AccessibilityService() {
 
     override fun onCreate() {
         super.onCreate()
+        pauseNotificationController = PauseNotificationController(this, pauseNotifications)
         Log.d(TAG, "无障碍服务已启动")
     }
 
@@ -50,7 +58,7 @@ class AppMonitorService : AccessibilityService() {
                 mainHandler.post {
                     handleEngineError(throwable)
                 }
-            })
+            }).also { pauseNotificationController.bind(it.engineState) }
     }
 
     private fun handleEngineError(throwable: Throwable) {
@@ -89,5 +97,6 @@ class AppMonitorService : AccessibilityService() {
         super.onDestroy()
         Log.d(TAG, "无障碍服务正在关闭")
         engine?.destroy()
+        pauseNotificationController.close()
     }
 }

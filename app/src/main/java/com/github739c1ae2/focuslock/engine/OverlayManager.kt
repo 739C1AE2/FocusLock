@@ -164,7 +164,7 @@ class OverlayManager(private val context: Context, private val lockEngine: LockE
                     showWindow()
                 }
 
-                SessionState.Allowed, SessionState.Paused -> {
+                SessionState.Allowed, is SessionState.Paused -> {
                     hideWindow()
                 }
             }

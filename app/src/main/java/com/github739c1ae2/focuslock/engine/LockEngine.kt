@@ -226,11 +226,16 @@ class LockEngine @AssistedInject constructor(
                     is EngineAction.RequestUnlock -> handleForceUnlock()
                 }
             }
-            is EngineEvent.WarningTick -> {
+            is EngineEvent.CountdownTick -> {
                 val state = engineState.value
-                if (state is EngineState.InSession && event.generation == countdownGeneration &&
-                    state.sessionState is SessionState.Warning) {
-                    engineState.value = state.copy(sessionState = SessionState.Warning(event.secondsLeft.seconds))
+                if (state is EngineState.InSession && event.generation == countdownGeneration) {
+                    val remaining = event.secondsLeft.seconds
+                    val next = when (val sessionState = state.sessionState) {
+                        is SessionState.Warning -> sessionState.copy(remaining = remaining)
+                        is SessionState.Paused -> sessionState.copy(remaining = remaining)
+                        else -> return
+                    }
+                    engineState.value = state.copy(sessionState = next)
                 }
             }
             is EngineEvent.TimerFinished -> {
@@ -273,8 +278,14 @@ class LockEngine @AssistedInject constructor(
         resolveCurrentContent()
 
         val state = engineState.value as? EngineState.InSession ?: return
-        if (state.sessionState is SessionState.Warning || state.sessionState == SessionState.Paused) {
-            return
+        when (val sessionState = state.sessionState) {
+            is SessionState.Warning -> return
+            is SessionState.Paused -> {
+                if (SystemClock.elapsedRealtime() < sessionState.deadlineElapsedRealtimeMillis) return
+                // 休眠可能延后计时回调，亮屏重算时结束已到期的暂停。
+                cancelCountdown()
+            }
+            else -> Unit
         }
         engineState.value = state.copy(sessionState =
             if (activeAdapter.currentLockState == AdapterLockState.BLOCK) SessionState.Locked else SessionState.Allowed)
@@ -369,20 +380,33 @@ class LockEngine @AssistedInject constructor(
         countdownJob = null
     }
 
-    /** 启动警告倒计时，投递剩余秒数，并在结束时投递完成事件。 */
+    /** 启动警告倒计时。 */
     private fun startWarningCountdown(duration: Duration) {
         cancelCountdown()
         val state = engineState.value as? EngineState.InSession ?: return
-        engineState.value = state.copy(sessionState = SessionState.Warning(duration))
+        val deadline = SystemClock.elapsedRealtime() + duration.inWholeMilliseconds
+        val remaining = ((duration.inWholeMilliseconds + 999L) / 1_000L).seconds
+        engineState.value = state.copy(sessionState = SessionState.Warning(remaining))
+        startCountdown(deadline)
+    }
+
+    /** 警告和暂停共用同一个倒计时任务，按秒边界投递刷新和完成事件。 */
+    private fun startCountdown(deadlineElapsedRealtimeMillis: Long) {
+        val state = engineState.value as? EngineState.InSession ?: return
         val token = countdownGeneration
-        // 警告按经过的时间计时，使用单调时钟以免系统改时延长或缩短倒计时。
-        val end = SystemClock.elapsedRealtime() + duration.inWholeMilliseconds
         countdownJob = engineScope.launch {
             while (isActive) {
-                val remaining = end - SystemClock.elapsedRealtime()
-                if (remaining <= 0) break
-                eventChannel.send(EngineEvent.WarningTick((remaining + 999) / 1000, token))
-                delay(minOf(remaining, 1_000L).milliseconds)
+                val now = SystemClock.elapsedRealtime()
+                val remaining = minOf(
+                    deadlineElapsedRealtimeMillis - now,
+                    state.session.endTimeMillis - System.currentTimeMillis(),
+                )
+                if (remaining <= 0L) break
+                val secondsLeft = (remaining + 999L) / 1_000L
+                val nextTickAt = now + remaining - (secondsLeft - 1L) * 1_000L
+                eventChannel.send(EngineEvent.CountdownTick(secondsLeft, token))
+                // 按目标刻度等待，补偿本轮耗时；错过刻度后直接重算。
+                delay((nextTickAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
             }
             if (isActive) eventChannel.send(EngineEvent.TimerFinished(token))
         }
@@ -390,14 +414,13 @@ class LockEngine @AssistedInject constructor(
 
     private fun handlePauseRequest(duration: Duration) {
         val state = engineState.value as? EngineState.InSession ?: return
-        if (duration <= Duration.ZERO || state.sessionState == SessionState.Paused) return
+        if (duration <= Duration.ZERO || state.sessionState is SessionState.Paused) return
         cancelCountdown()
-        engineState.value = state.copy(sessionState = SessionState.Paused)
-        val token = countdownGeneration
-        countdownJob = engineScope.launch {
-            delay(duration)
-            if (isActive) eventChannel.send(EngineEvent.TimerFinished(token))
-        }
+        val deadline = SystemClock.elapsedRealtime() + duration.inWholeMilliseconds
+        val remaining = minOf(duration.inWholeMilliseconds, state.session.endTimeMillis - System.currentTimeMillis())
+            .coerceAtLeast(0L)
+        engineState.value = state.copy(sessionState = SessionState.Paused(((remaining + 999) / 1000).seconds, deadline))
+        startCountdown(deadline)
     }
 
     /** 取消当前时刻生效的全部锁定任务，并重新求值。 */

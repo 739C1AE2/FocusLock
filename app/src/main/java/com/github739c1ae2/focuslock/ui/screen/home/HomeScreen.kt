@@ -219,6 +219,8 @@ fun StartButton(
     modifier: Modifier = Modifier
 ) {
     val isEnabled = serviceState == EngineServiceState.Idle
+    val paused = serviceState as? EngineServiceState.Paused
+    val remainingSeconds = paused?.remaining?.inWholeSeconds ?: 0L
     Surface(
         onClick = onStartLock,
         enabled = isEnabled,
@@ -236,7 +238,9 @@ fun StartButton(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "START",
+                    text = if (paused != null) {
+                        stringResource(R.string.pause_countdown_fmt, remainingSeconds / 60, remainingSeconds % 60)
+                    } else stringResource(R.string.quick_lock_start_label),
                     fontSize = 32.sp,
                     fontWeight = FontWeight.Black
                 )
@@ -253,6 +257,7 @@ fun StartButton(
                         EngineServiceState.InSession -> {
                             stringResource(R.string.lock_in_progress)
                         }
+                        is EngineServiceState.Paused -> stringResource(R.string.pause_in_progress)
                     },
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
